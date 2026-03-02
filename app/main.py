@@ -1,17 +1,21 @@
 from __future__ import annotations
 
+import json
+import logging
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from app.layout import layout_payload
+from app.otlp import parse_thread_events, decode_otlp_json
 from app.state import OfficeState
 
 
 ROOT = Path(__file__).resolve().parent.parent
+logger = logging.getLogger("the_office.otlp")
 state = OfficeState()
 app = FastAPI(title="The Office Simulator")
 
@@ -31,6 +35,22 @@ class DeskRequest(BaseModel):
 
 class OptionalDeskRequest(BaseModel):
     desk_id: str | None = None
+
+
+def _ensure_json_otlp(request: Request) -> None:
+    content_type = request.headers.get("content-type", "").lower()
+    if "application/json" in content_type:
+        return
+    raise HTTPException(
+        status_code=415,
+        detail="This receiver currently supports OTLP/HTTP JSON only. Configure Codex with protocol = 'json'.",
+    )
+
+
+def _log_otlp(signal: str, payload: dict, events: list[dict[str, str | None]]) -> None:
+    logger.info("Received OTLP %s payload", signal)
+    logger.info("OTLP %s raw payload:\n%s", signal, json.dumps(payload, indent=2, sort_keys=True))
+    logger.info("OTLP %s parsed thread events: %s", signal, json.dumps(events, indent=2, sort_keys=True))
 
 
 @app.get("/")
@@ -107,3 +127,43 @@ def loiter(character_id: str) -> dict:
         return state.loiter(character_id)
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@app.post("/api/otel/v1/logs")
+async def ingest_otel_logs(request: Request) -> Response:
+    _ensure_json_otlp(request)
+    payload = decode_otlp_json(
+        await request.body(),
+        request.headers.get("content-encoding"),
+    )
+    events = [
+        {
+            "thread_id": event.thread_id,
+            "status": event.status,
+            "display_name": event.display_name,
+        }
+        for event in parse_thread_events("logs", payload)
+    ]
+    _log_otlp("logs", payload, events)
+    state.ingest_thread_events(events)
+    return Response(content="{}", media_type="application/json")
+
+
+@app.post("/api/otel/v1/traces")
+async def ingest_otel_traces(request: Request) -> Response:
+    _ensure_json_otlp(request)
+    payload = decode_otlp_json(
+        await request.body(),
+        request.headers.get("content-encoding"),
+    )
+    events = [
+        {
+            "thread_id": event.thread_id,
+            "status": event.status,
+            "display_name": event.display_name,
+        }
+        for event in parse_thread_events("traces", payload)
+    ]
+    _log_otlp("traces", payload, events)
+    state.ingest_thread_events(events)
+    return Response(content="{}", media_type="application/json")

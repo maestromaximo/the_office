@@ -16,6 +16,7 @@ let debugGraphics;
 let officeLayout;
 let selectedCharacterId = "";
 let debugEnabled = false;
+const demoMode = new URLSearchParams(window.location.search).get("demo") === "1";
 
 const stateElements = {
   host: document.getElementById("pixi-host"),
@@ -386,7 +387,11 @@ async function seedDemoScene() {
 
 async function init() {
   await buildScene();
-  await seedDemoScene();
+  if (demoMode) {
+    await seedDemoScene();
+  } else {
+    await refreshState();
+  }
   window.setInterval(() => {
     refreshState().catch((error) => console.error(error));
   }, 300);
