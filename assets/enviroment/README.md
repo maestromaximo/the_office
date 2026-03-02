@@ -1,0 +1,1 @@
+Use the new no chairs, then half chair goes on the top desks (where the bottom is not visible) and the full on the bottom desks where it is visible.
