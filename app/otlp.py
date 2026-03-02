@@ -129,6 +129,24 @@ def parse_thread_events(signal: str, payload: dict[str, Any]) -> list[ThreadEven
     return list(last_event_by_thread.values())
 
 
+def describe_signal_entries(signal: str, payload: dict[str, Any]) -> list[dict[str, Any]]:
+    if signal == "logs":
+        envelopes = _iter_log_envelopes(payload)
+    elif signal == "traces":
+        envelopes = _iter_span_envelopes(payload)
+    else:
+        raise HTTPException(status_code=400, detail=f"Unsupported OTLP signal '{signal}'.")
+
+    return [
+        {
+            "name": envelope.name,
+            "body": envelope.body,
+            "attributes": envelope.attributes,
+        }
+        for envelope in envelopes
+    ]
+
+
 def _iter_log_envelopes(payload: dict[str, Any]) -> list[_SignalEnvelope]:
     envelopes: list[_SignalEnvelope] = []
     for resource_logs in payload.get("resourceLogs", []):

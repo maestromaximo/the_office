@@ -9,13 +9,15 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from app.otel_debug import OTelDebugRecorder
 from app.layout import layout_payload
-from app.otlp import parse_thread_events, decode_otlp_json
+from app.otlp import describe_signal_entries, parse_thread_events, decode_otlp_json
 from app.state import OfficeState
 
 
 ROOT = Path(__file__).resolve().parent.parent
 logger = logging.getLogger("the_office.otlp")
+debug_recorder = OTelDebugRecorder(ROOT)
 state = OfficeState()
 app = FastAPI(title="The Office Simulator")
 
@@ -47,9 +49,21 @@ def _ensure_json_otlp(request: Request) -> None:
     )
 
 
-def _log_otlp(signal: str, payload: dict, events: list[dict[str, str | None]]) -> None:
+def _log_otlp(
+    signal: str,
+    payload: dict,
+    events: list[dict[str, str | None]],
+    entries: list[dict],
+) -> None:
     logger.info("Received OTLP %s payload", signal)
+    logger.info(
+        "OTLP %s debug files: requests=%s unique=%s",
+        signal,
+        debug_recorder.requests_path,
+        debug_recorder.unique_path,
+    )
     logger.info("OTLP %s raw payload:\n%s", signal, json.dumps(payload, indent=2, sort_keys=True))
+    logger.info("OTLP %s extracted entries:\n%s", signal, json.dumps(entries, indent=2, sort_keys=True))
     logger.info("OTLP %s parsed thread events: %s", signal, json.dumps(events, indent=2, sort_keys=True))
 
 
@@ -136,6 +150,7 @@ async def ingest_otel_logs(request: Request) -> Response:
         await request.body(),
         request.headers.get("content-encoding"),
     )
+    entries = describe_signal_entries("logs", payload)
     events = [
         {
             "thread_id": event.thread_id,
@@ -144,7 +159,8 @@ async def ingest_otel_logs(request: Request) -> Response:
         }
         for event in parse_thread_events("logs", payload)
     ]
-    _log_otlp("logs", payload, events)
+    debug_recorder.record(signal="logs", payload=payload, parsed_events=events, entries=entries)
+    _log_otlp("logs", payload, events, entries)
     state.ingest_thread_events(events)
     return Response(content="{}", media_type="application/json")
 
@@ -156,6 +172,7 @@ async def ingest_otel_traces(request: Request) -> Response:
         await request.body(),
         request.headers.get("content-encoding"),
     )
+    entries = describe_signal_entries("traces", payload)
     events = [
         {
             "thread_id": event.thread_id,
@@ -164,6 +181,7 @@ async def ingest_otel_traces(request: Request) -> Response:
         }
         for event in parse_thread_events("traces", payload)
     ]
-    _log_otlp("traces", payload, events)
+    debug_recorder.record(signal="traces", payload=payload, parsed_events=events, entries=entries)
+    _log_otlp("traces", payload, events, entries)
     state.ingest_thread_events(events)
     return Response(content="{}", media_type="application/json")
