@@ -7,7 +7,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=Space+Grotesk:wght@500;700&display=swap"
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=Press+Start+2P&display=swap"
       rel="stylesheet"
     />
     <link rel="stylesheet" href="/static/styles.css" />
@@ -15,55 +15,11 @@
   </head>
   <body>
     <main class="shell">
-      <section class="hero">
-        <div>
-          <p class="eyebrow">FastAPI + Pixi.js</p>
-          <h1>The Office</h1>
-          <p class="hero-copy">
-            Office scene with desk anchors, chair layering, walkable lanes, and API-driven character behaviors.
-          </p>
-        </div>
-        <div class="hero-actions">
-          <button id="spawn-demo">Spawn Demo Worker</button>
-          <button id="toggle-debug" class="secondary">Toggle Debug</button>
-        </div>
-      </section>
-
-      <section class="workspace">
+      <h1>The Office</h1>
+      <section class="stage-shell">
         <div class="stage-card">
           <div id="pixi-host" class="pixi-host"></div>
         </div>
-
-        <aside class="control-card">
-          <div class="panel-block">
-            <p class="label">Selected Character</p>
-            <select id="character-select"></select>
-          </div>
-
-          <div class="panel-block">
-            <p class="label">Desk</p>
-            <select id="desk-select"></select>
-          </div>
-
-          <div class="action-grid">
-            <button data-action="assign">Assign Desk</button>
-            <button data-action="sit">Sit Down</button>
-            <button data-action="whiteboard">Go Whiteboard</button>
-            <button data-action="random">Move Randomly</button>
-            <button data-action="loiter">Loiter</button>
-            <button data-action="reset" class="secondary">Reset</button>
-          </div>
-
-          <div class="panel-block">
-            <p class="label">API Examples</p>
-            <pre class="api-snippets" id="api-snippets"></pre>
-          </div>
-
-          <div class="panel-block">
-            <p class="label">Character State</p>
-            <div id="character-list" class="character-list"></div>
-          </div>
-        </aside>
       </section>
     </main>
 

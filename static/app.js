@@ -1,8 +1,6 @@
 const API = {
-  layout: "/api/layout",
   state: "/api/state",
   spawn: "/api/characters/spawn",
-  reset: "/api/reset",
 };
 
 const CHARACTER_TEXTURES = {};
@@ -21,12 +19,6 @@ let debugEnabled = false;
 
 const stateElements = {
   host: document.getElementById("pixi-host"),
-  characterSelect: document.getElementById("character-select"),
-  deskSelect: document.getElementById("desk-select"),
-  characterList: document.getElementById("character-list"),
-  apiSnippets: document.getElementById("api-snippets"),
-  spawnDemo: document.getElementById("spawn-demo"),
-  toggleDebug: document.getElementById("toggle-debug"),
 };
 
 function sortCharacterLayer() {
@@ -45,25 +37,6 @@ function fitScene() {
   sceneRoot.scale.set(scale);
   sceneRoot.x = (width - officeLayout.office.width * scale) / 2;
   sceneRoot.y = (height - officeLayout.office.height * scale) / 2;
-}
-
-function setApiExamples() {
-  const characterId = selectedCharacterId || "worker-01";
-  const deskId = stateElements.deskSelect.value || "desk_nw";
-  stateElements.apiSnippets.textContent = [
-    `POST /api/characters/spawn`,
-    JSON.stringify({ character_id: characterId, desk_id: deskId }, null, 2),
-    "",
-    `POST /api/characters/${characterId}/assign-desk`,
-    JSON.stringify({ desk_id: deskId }, null, 2),
-    "",
-    `POST /api/characters/${characterId}/sit`,
-    JSON.stringify({ desk_id: deskId }, null, 2),
-    "",
-    `POST /api/characters/${characterId}/go-whiteboard`,
-    `POST /api/characters/${characterId}/move-random`,
-    `POST /api/characters/${characterId}/loiter`,
-  ].join("\n");
 }
 
 function facingFromVector(dx, dy, fallback) {
@@ -261,7 +234,7 @@ async function loadTextures() {
 }
 
 async function buildScene() {
-  const [{ layout }] = await Promise.all([fetch(API.state).then((response) => response.json())]);
+  const { layout } = await fetch(API.state).then((response) => response.json());
   officeLayout = layout;
   const assets = await loadTextures();
 
@@ -298,13 +271,6 @@ async function buildScene() {
     chair.width = desk.chair_width;
     chair.height = desk.chair_height;
     chairLayer.addChild(chair);
-  });
-
-  officeLayout.desks.forEach((desk) => {
-    const option = document.createElement("option");
-    option.value = desk.id;
-    option.textContent = desk.label;
-    stateElements.deskSelect.appendChild(option);
   });
 
   fitScene();
@@ -344,51 +310,10 @@ function renderDebug() {
   g.circle(officeLayout.whiteboard_target.x, officeLayout.whiteboard_target.y, 6).fill(0x173b54);
 }
 
-function updateCharacterSelect(characters) {
-  const known = new Set(characters.map((character) => character.id));
-  const currentIds = Array.from(stateElements.characterSelect.options).map((option) => option.value);
-  currentIds.forEach((id) => {
-    if (!known.has(id)) {
-      const option = stateElements.characterSelect.querySelector(`option[value="${id}"]`);
-      if (option) {
-        option.remove();
-      }
-    }
-  });
-
-  characters.forEach((character) => {
-    let option = stateElements.characterSelect.querySelector(`option[value="${character.id}"]`);
-    if (!option) {
-      option = document.createElement("option");
-      option.value = character.id;
-      stateElements.characterSelect.appendChild(option);
-    }
-    option.textContent = character.name;
-  });
-
-  if (!selectedCharacterId || !known.has(selectedCharacterId)) {
+function syncSelectedCharacter(characters) {
+  if (!selectedCharacterId || !characters.some((character) => character.id === selectedCharacterId)) {
     selectedCharacterId = characters[0]?.id || "";
   }
-  stateElements.characterSelect.value = selectedCharacterId;
-  setApiExamples();
-}
-
-function renderCharacterCards(characters) {
-  if (!characters.length) {
-    stateElements.characterList.innerHTML = `<div class="character-card"><strong>No characters yet</strong><span>Use the API or the demo button to spawn one.</span></div>`;
-    return;
-  }
-  stateElements.characterList.innerHTML = characters
-    .map(
-      (character) => `
-        <div class="character-card">
-          <strong>${character.name}</strong>
-          <span>${character.mode} ${character.assigned_desk_id ? `• ${character.assigned_desk_id}` : ""}</span>
-          <span>x: ${character.x.toFixed(1)} • y: ${character.y.toFixed(1)} • facing: ${character.facing}</span>
-        </div>
-      `,
-    )
-    .join("");
 }
 
 function syncCharacters(characters) {
@@ -416,42 +341,23 @@ function syncCharacters(characters) {
 async function refreshState() {
   const snapshot = await fetch(API.state).then((response) => response.json());
   syncCharacters(snapshot.characters);
-  updateCharacterSelect(snapshot.characters);
-  renderCharacterCards(snapshot.characters);
+  syncSelectedCharacter(snapshot.characters);
+  return snapshot;
 }
 
-async function runAction(action) {
-  const characterId = selectedCharacterId;
-  if (!characterId && action !== "reset") {
-    return;
+function nextDemoWorkerId() {
+  let count = characterViews.size + 1;
+  let characterId = `worker-${String(count).padStart(2, "0")}`;
+  while (characterViews.has(characterId)) {
+    count += 1;
+    characterId = `worker-${String(count).padStart(2, "0")}`;
   }
-  const deskId = stateElements.deskSelect.value;
-
-  if (action === "assign") {
-    await postJson(`/api/characters/${characterId}/assign-desk`, { desk_id: deskId });
-  }
-  if (action === "sit") {
-    await postJson(`/api/characters/${characterId}/sit`, { desk_id: deskId });
-  }
-  if (action === "whiteboard") {
-    await postJson(`/api/characters/${characterId}/go-whiteboard`);
-  }
-  if (action === "random") {
-    await postJson(`/api/characters/${characterId}/move-random`);
-  }
-  if (action === "loiter") {
-    await postJson(`/api/characters/${characterId}/loiter`);
-  }
-  if (action === "reset") {
-    await postJson(API.reset);
-  }
-  await refreshState();
+  return { count, characterId };
 }
 
 async function spawnDemoWorker() {
-  const count = characterViews.size + 1;
+  const { count, characterId } = nextDemoWorkerId();
   const deskId = officeLayout.desks[(count - 1) % officeLayout.desks.length].id;
-  const characterId = `worker-${String(count).padStart(2, "0")}`;
   const character = await postJson(API.spawn, {
     character_id: characterId,
     name: `Worker ${count}`,
@@ -461,32 +367,26 @@ async function spawnDemoWorker() {
   await refreshState();
 }
 
+async function seedDemoScene() {
+  const snapshot = await refreshState();
+  if (snapshot.characters.length) {
+    return;
+  }
+
+  await spawnDemoWorker();
+  await spawnDemoWorker();
+  await spawnDemoWorker();
+
+  const [firstDesk] = officeLayout.desks;
+  await postJson("/api/characters/worker-01/sit", { desk_id: firstDesk.id });
+  await postJson("/api/characters/worker-02/go-whiteboard");
+  await postJson("/api/characters/worker-03/loiter");
+  await refreshState();
+}
+
 async function init() {
   await buildScene();
-  await refreshState();
-
-  stateElements.spawnDemo.addEventListener("click", () => {
-    spawnDemoWorker().catch((error) => console.error(error));
-  });
-
-  stateElements.toggleDebug.addEventListener("click", () => {
-    debugEnabled = !debugEnabled;
-  });
-
-  stateElements.characterSelect.addEventListener("change", (event) => {
-    selectedCharacterId = event.target.value;
-    setApiExamples();
-  });
-
-  stateElements.deskSelect.addEventListener("change", setApiExamples);
-
-  document.querySelectorAll("[data-action]").forEach((button) => {
-    button.addEventListener("click", () => {
-      runAction(button.dataset.action).catch((error) => console.error(error));
-    });
-  });
-
-  setApiExamples();
+  await seedDemoScene();
   window.setInterval(() => {
     refreshState().catch((error) => console.error(error));
   }, 300);
