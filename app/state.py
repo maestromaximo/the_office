@@ -27,7 +27,7 @@ def _facing_from_vector(dx: float, dy: float, fallback: str) -> str:
     return "front" if dy > 0 else "back"
 
 
-THREAD_DONE_DWELL_SECONDS = 300
+THREAD_IDLE_TIMEOUT_SECONDS = 120
 
 
 @dataclass
@@ -96,7 +96,6 @@ class ThreadWorkerState:
     desk_id: str
     status: str
     last_active_at: float
-    completed_at: float | None = None
 
 
 class OfficeState:
@@ -122,9 +121,9 @@ class OfficeState:
     def _apply_thread_timeouts(self, now: float | None = None) -> None:
         current_time = now if now is not None else self._now()
         for worker in self._thread_workers.values():
-            if worker.status != "completed" or worker.completed_at is None:
+            if worker.status == "loitering":
                 continue
-            if current_time - worker.completed_at < THREAD_DONE_DWELL_SECONDS:
+            if current_time - worker.last_active_at < THREAD_IDLE_TIMEOUT_SECONDS:
                 continue
 
             character = self.get_character(worker.character_id)
@@ -139,7 +138,6 @@ class OfficeState:
                 bubble="blank",
             )
             worker.status = "loitering"
-            worker.completed_at = None
 
     def snapshot(self) -> dict[str, Any]:
         with self._lock:
@@ -381,17 +379,24 @@ class OfficeState:
     def _mark_thread_working(self, worker: ThreadWorkerState, display_name: str | None) -> dict[str, Any]:
         now = self._now()
         worker.last_active_at = now
-        worker.completed_at = None
         worker.status = "working"
         character = self.get_character(worker.character_id)
         if display_name:
             character.name = display_name
         return self._sit_at_desk(character, worker.desk_id, bubble=None, mode="working")
 
+    def _mark_thread_started(self, worker: ThreadWorkerState, display_name: str | None) -> dict[str, Any]:
+        now = self._now()
+        worker.last_active_at = now
+        worker.status = "started"
+        character = self.get_character(worker.character_id)
+        if display_name:
+            character.name = display_name
+        return self._sit_at_desk(character, worker.desk_id, bubble=None, mode="started")
+
     def _mark_thread_completed(self, worker: ThreadWorkerState, display_name: str | None) -> dict[str, Any]:
         now = self._now()
         worker.last_active_at = now
-        worker.completed_at = now
         worker.status = "completed"
         character = self.get_character(worker.character_id)
         if display_name:
@@ -408,8 +413,11 @@ class OfficeState:
                 if not thread_id:
                     continue
                 worker = self._ensure_thread_worker(thread_id, event.get("display_name"))
-                if event.get("status") == "completed":
+                status = event.get("status")
+                if status == "completed":
                     character = self._mark_thread_completed(worker, event.get("display_name"))
+                elif status == "started":
+                    character = self._mark_thread_started(worker, event.get("display_name"))
                 else:
                     character = self._mark_thread_working(worker, event.get("display_name"))
                 processed.append(

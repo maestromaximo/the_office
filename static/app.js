@@ -67,6 +67,7 @@ class CharacterView extends PIXI.Container {
     this.desiredSeated = character.seated;
     this.visualSeated = false;
     this.isWalking = false;
+    this.workingBubbleElapsed = 0;
 
     this.shadow = new PIXI.Graphics();
     this.sprite = new PIXI.Sprite();
@@ -75,6 +76,18 @@ class CharacterView extends PIXI.Container {
     this.bubble = new PIXI.Sprite();
     this.bubble.anchor.set(0.5, 1);
     this.bubble.visible = false;
+    this.bubbleText = new PIXI.Text({
+      text: "",
+      style: {
+        fill: 0x2d2216,
+        fontFamily: "IBM Plex Sans",
+        fontSize: 18,
+        fontWeight: "700",
+        align: "center",
+      },
+    });
+    this.bubbleText.anchor.set(0.5);
+    this.bubbleText.visible = false;
     this.nameLabel = new PIXI.Text({
       text: character.name,
       style: {
@@ -88,7 +101,7 @@ class CharacterView extends PIXI.Container {
     });
     this.nameLabel.anchor.set(0.5, 1);
 
-    this.addChild(this.shadow, this.sprite, this.maskGraphic, this.bubble, this.nameLabel);
+    this.addChild(this.shadow, this.sprite, this.maskGraphic, this.bubble, this.bubbleText, this.nameLabel);
     this.sprite.mask = this.maskGraphic;
     this.x = character.x;
     this.y = character.y;
@@ -105,12 +118,7 @@ class CharacterView extends PIXI.Container {
     this.desiredCropRatio = character.seated_crop_ratio;
     this.desiredSeated = character.seated;
     this.nameLabel.text = character.name;
-
-    this.bubble.visible = Boolean(this.currentBubble);
-    if (this.currentBubble) {
-      this.bubble.texture = ACTION_BUBBLES[this.currentBubble];
-      this.bubble.scale.set(0.26);
-    }
+    this.syncBubble();
 
     if (immediate) {
       this.x = character.x;
@@ -119,6 +127,26 @@ class CharacterView extends PIXI.Container {
     this.syncVisualState();
     this.updateTexture();
     this.refreshPresentation();
+  }
+
+  syncBubble() {
+    const isWorking = this.currentMode === "started" || this.currentMode === "working";
+    const bubbleKey = isWorking ? "blank" : this.currentBubble;
+
+    this.bubble.visible = Boolean(bubbleKey);
+    if (bubbleKey) {
+      this.bubble.texture = ACTION_BUBBLES[bubbleKey];
+      this.bubble.scale.set(0.26);
+    }
+
+    this.bubbleText.visible = isWorking;
+    if (isWorking && !this.bubbleText.text) {
+      this.bubbleText.text = ".";
+    }
+    if (!isWorking) {
+      this.workingBubbleElapsed = 0;
+      this.bubbleText.text = "";
+    }
   }
 
   syncVisualState(distance = Math.hypot(this.targetX - this.x, this.targetY - this.y)) {
@@ -153,6 +181,8 @@ class CharacterView extends PIXI.Container {
 
     this.nameLabel.y = -spriteHeight - 14;
     this.bubble.y = -spriteHeight - 22;
+    this.bubbleText.x = 0;
+    this.bubbleText.y = this.bubble.y - 20;
   }
 
   tick(deltaMs) {
@@ -177,6 +207,12 @@ class CharacterView extends PIXI.Container {
       this.syncVisualState(0);
       this.updateTexture();
       this.refreshPresentation();
+    }
+
+    if (this.bubbleText.visible) {
+      this.workingBubbleElapsed += deltaMs;
+      const phase = Math.floor(this.workingBubbleElapsed / 350) % 3;
+      this.bubbleText.text = [".", "..", "..."][phase];
     }
   }
 }

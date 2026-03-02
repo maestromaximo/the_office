@@ -3,7 +3,6 @@ from __future__ import annotations
 import gzip
 import json
 from dataclasses import dataclass
-import hashlib
 import os
 from typing import Any
 
@@ -11,15 +10,14 @@ from fastapi import HTTPException
 
 
 DEFAULT_THREAD_ID_KEYS = (
-    "thread.id",
+    "conversation.id",
+    "conversation_id",
+    "conversationId",
     "thread_id",
     "threadId",
     "session.id",
     "session_id",
     "sessionId",
-    "conversation.id",
-    "conversation_id",
-    "conversationId",
     "codex.thread.id",
     "codex.thread_id",
     "codex.session.id",
@@ -31,9 +29,6 @@ DEFAULT_THREAD_ID_KEYS = (
     "gen_ai.conversation.id",
 )
 DEFAULT_DISPLAY_NAME_KEYS = (
-    "thread.name",
-    "thread_name",
-    "threadName",
     "session.name",
     "session_name",
     "sessionName",
@@ -57,6 +52,7 @@ DONE_MARKERS = (
 )
 STATUS_KEYS = (
     "event.name",
+    "event.kind",
     "event_name",
     "status",
     "status.code",
@@ -113,6 +109,8 @@ def parse_thread_events(signal: str, payload: dict[str, Any]) -> list[ThreadEven
 
     last_event_by_thread: dict[str, ThreadEvent] = {}
     for envelope in envelopes:
+        if not _is_codex_thread_event(envelope):
+            continue
         thread_id = _extract_thread_id(envelope.attributes)
         if not thread_id:
             continue
@@ -122,9 +120,7 @@ def parse_thread_events(signal: str, payload: dict[str, Any]) -> list[ThreadEven
             status=_classify_status(envelope),
             display_name=_extract_display_name(envelope.attributes),
         )
-        previous = last_event_by_thread.get(thread_id)
-        if previous is None or event.status == "completed":
-            last_event_by_thread[thread_id] = event
+        last_event_by_thread[thread_id] = event
 
     return list(last_event_by_thread.values())
 
@@ -248,13 +244,7 @@ def _extract_thread_id(attributes: dict[str, Any]) -> str | None:
         value = _coerce_text(attributes.get(key))
         if value:
             return value
-
-    trace_id = _coerce_text(attributes.get("trace_id") or attributes.get("trace.id"))
-    if not trace_id:
-        return None
-
-    digest = hashlib.sha1(trace_id.encode("utf-8")).hexdigest()[:12]
-    return f"trace-{digest}"
+    return None
 
 
 def _extract_display_name(attributes: dict[str, Any]) -> str | None:
@@ -265,7 +255,33 @@ def _extract_display_name(attributes: dict[str, Any]) -> str | None:
     return None
 
 
+def _is_codex_thread_event(envelope: _SignalEnvelope) -> bool:
+    event_name = _coerce_text(envelope.attributes.get("event.name") or envelope.name)
+    if event_name and event_name.startswith("codex."):
+        return True
+    return any(
+        _coerce_text(envelope.attributes.get(key))
+        for key in ("conversation.id", "conversation_id", "thread_id", "turn_id")
+    )
+
+
 def _classify_status(envelope: _SignalEnvelope) -> str:
+    event_name = _coerce_text(envelope.attributes.get("event.name") or envelope.name)
+    event_kind = _coerce_text(envelope.attributes.get("event.kind"))
+    lowered_name = event_name.lower() if event_name else ""
+    lowered_kind = event_kind.lower() if event_kind else ""
+
+    if lowered_name == "codex.conversation_starts":
+        return "started"
+    if lowered_name == "codex.user_prompt":
+        return "working"
+    if lowered_name == "codex.api_request":
+        return "working"
+    if lowered_name == "codex.sse_event":
+        if lowered_kind == "response.completed":
+            return "completed"
+        return "working"
+
     done_markers = _configured_keys("OFFICE_OTEL_DONE_MARKERS", DONE_MARKERS)
     candidates: list[str] = []
     if envelope.name:
