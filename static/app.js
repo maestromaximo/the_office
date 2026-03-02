@@ -71,7 +71,7 @@ function facingFromVector(dx, dy, fallback) {
     return fallback;
   }
   if (Math.abs(dx) > Math.abs(dy)) {
-    return dx > 0 ? "right" : "left";
+    return dx > 0 ? "left" : "right";
   }
   return dy > 0 ? "front" : "back";
 }
@@ -83,11 +83,15 @@ class CharacterView extends PIXI.Container {
     this.targetX = character.x;
     this.targetY = character.y;
     this.currentFacing = character.facing;
+    this.restFacing = character.facing;
     this.currentMode = character.mode;
     this.currentBubble = character.bubble;
-    this.currentScale = character.sprite_scale;
-    this.currentCropRatio = character.seated_crop_ratio;
-    this.seated = character.seated;
+    this.currentScale = 0.33;
+    this.currentCropRatio = 1;
+    this.desiredScale = character.sprite_scale;
+    this.desiredCropRatio = character.seated_crop_ratio;
+    this.desiredSeated = character.seated;
+    this.visualSeated = false;
     this.isWalking = false;
 
     this.shadow = new PIXI.Graphics();
@@ -120,14 +124,13 @@ class CharacterView extends PIXI.Container {
   applyState(character, immediate = false) {
     this.targetX = character.target_x;
     this.targetY = character.target_y;
-    this.currentFacing = character.facing;
+    this.restFacing = character.facing;
     this.currentMode = character.mode;
     this.currentBubble = character.bubble;
-    this.currentScale = character.sprite_scale;
-    this.currentCropRatio = character.seated_crop_ratio;
-    this.seated = character.seated;
+    this.desiredScale = character.sprite_scale;
+    this.desiredCropRatio = character.seated_crop_ratio;
+    this.desiredSeated = character.seated;
     this.nameLabel.text = character.name;
-    this.sprite.scale.set(this.currentScale);
 
     this.bubble.visible = Boolean(this.currentBubble);
     if (this.currentBubble) {
@@ -139,13 +142,22 @@ class CharacterView extends PIXI.Container {
       this.x = character.x;
       this.y = character.y;
     }
+    this.syncVisualState();
     this.updateTexture();
     this.refreshPresentation();
   }
 
+  syncVisualState(distance = Math.hypot(this.targetX - this.x, this.targetY - this.y)) {
+    this.visualSeated = this.desiredSeated && distance <= 0.4;
+    this.currentScale = this.visualSeated ? this.desiredScale : 0.33;
+    this.currentCropRatio = this.visualSeated ? this.desiredCropRatio : 1;
+    this.sprite.scale.set(this.currentScale);
+  }
+
   updateTexture() {
     const posePrefix = this.isWalking ? "walk" : "idle";
-    this.sprite.texture = CHARACTER_TEXTURES[`${posePrefix}_${this.currentFacing}`];
+    const facing = this.isWalking ? this.currentFacing : this.restFacing;
+    this.sprite.texture = CHARACTER_TEXTURES[`${posePrefix}_${facing}`];
   }
 
   refreshPresentation() {
@@ -175,19 +187,22 @@ class CharacterView extends PIXI.Container {
     const dy = this.targetY - this.y;
     const distance = Math.hypot(dx, dy);
     if (distance > 0.4) {
-      this.isWalking = !this.seated;
-      if (!this.seated) {
-        this.currentFacing = facingFromVector(dx, dy, this.currentFacing);
-      }
+      this.isWalking = true;
+      this.currentFacing = facingFromVector(dx, dy, this.currentFacing);
+      this.syncVisualState(distance);
       this.updateTexture();
       const step = Math.min(distance, maxStep);
       this.x += (dx / distance) * step;
       this.y += (dy / distance) * step;
+      this.refreshPresentation();
     } else {
       this.isWalking = false;
       this.x = this.targetX;
       this.y = this.targetY;
+      this.currentFacing = this.restFacing;
+      this.syncVisualState(0);
       this.updateTexture();
+      this.refreshPresentation();
     }
   }
 }

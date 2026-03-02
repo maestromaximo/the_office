@@ -23,7 +23,7 @@ def _facing_from_vector(dx: float, dy: float, fallback: str) -> str:
     if abs(dx) < 0.001 and abs(dy) < 0.001:
         return fallback
     if abs(dx) > abs(dy):
-        return "right" if dx > 0 else "left"
+        return "left" if dx > 0 else "right"
     return "front" if dy > 0 else "back"
 
 
@@ -59,7 +59,8 @@ class CharacterState:
                 self.target_x, self.target_y = self.waypoints.pop(0)
             return
 
-        self.facing = _facing_from_vector(dx, dy, self.facing)
+        if not self.seated:
+            self.facing = _facing_from_vector(dx, dy, self.facing)
         step = min(distance, self.speed * dt)
         if step <= 0:
             return
@@ -204,7 +205,7 @@ class OfficeState:
             except KeyError as exc:
                 raise KeyError(f"Unknown desk '{resolved_desk_id}'.") from exc
             character.assigned_desk_id = resolved_desk_id
-            character.facing = "back" if desk.chair_type == "half" else "front"
+            character.facing = "front" if desk.chair_type == "half" else "back"
             return self._set_target(
                 character,
                 desk.sit_x,
